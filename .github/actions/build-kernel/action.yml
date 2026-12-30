@@ -390,6 +390,14 @@ runs:
         PATCHLEVEL=$(grep '^PATCHLEVEL *=' Makefile | awk '{print $3}')
         SUBLEVEL=$(grep '^SUBLEVEL *=' Makefile | awk '{print $3}')
         FULL_VERSION="$VERSION.$PATCHLEVEL.$SUBLEVEL"
+
+        if [ "$OP_MODEL" = 'OP15' ]; then
+          [ "$ANDROID_VERSION-$FULL_VERSION" = 'android16-6.12.23' ] || {
+            echo "::error::Wrong OP15 kernel base: $ANDROID_VERSION-$FULL_VERSION; expected android16-6.12.23"
+            exit 1
+          }
+          echo 'OP15 platform version guard: android16-6.12.23 PASS' >> "$GITHUB_STEP_SUMMARY"
+        fi
         
         cd "$ARTIFACTS_FOLDER"
         echo "$ANDROID_VERSION-$FULL_VERSION" > "${OP_MODEL}_${OP_OS_VERSION}.txt"
@@ -875,8 +883,8 @@ runs:
         }
         
         retry_clone "https://github.com/WildKernels/kernel_patches.git" "main" "1"
-        git -C "$KERNEL_PATCHES_FOLDER" fetch --depth 1 origin 7960104be8495dcd0a06a0a6c05cddfebc922827
-        git -C "$KERNEL_PATCHES_FOLDER" checkout --detach 7960104be8495dcd0a06a0a6c05cddfebc922827
+        git -C "$KERNEL_PATCHES_FOLDER" fetch --depth 1 origin c78291aeb0dca025f21e6b197e0aa4fde42e065d
+        git -C "$KERNEL_PATCHES_FOLDER" checkout --detach c78291aeb0dca025f21e6b197e0aa4fde42e065d
         
         if [ "${{ env.OP_SUSFS }}" = true ]; then
           echo "Using SUSFS branch/commit: $SUSFS_BRANCH"
@@ -1478,9 +1486,17 @@ runs:
         echo "::group::Add BBG LSM"
         cd "$KERNEL_PLATFORM_FOLDER"
         echo "Adding BBG..."
-        if ! wget -O- https://github.com/vc-teahouse/Baseband-guard/raw/main/setup.sh | bash -s main; then
-          echo "::warning::BBG setup script failed, continuing anyway"
-        fi
+        # Use the historical BBG source alongside the restored 6.12.23 base.
+        bbg_sha=028ff7fd509e2104596da7cc1ef8e6ce2a0c9082
+        git init Baseband-guard
+        git -C Baseband-guard remote add origin https://github.com/vc-teahouse/Baseband-guard.git
+        git -C Baseband-guard fetch --depth 1 origin "$bbg_sha"
+        git -C Baseband-guard checkout --detach "$bbg_sha"
+        bash Baseband-guard/setup.sh "$bbg_sha"
+        [ "$(git -C Baseband-guard rev-parse HEAD)" = "$bbg_sha" ] || {
+          echo '::error::BBG source pin mismatch'; exit 1;
+        }
+        echo "BBG_COMMIT_SHA=$bbg_sha" >> "$GITHUB_ENV"
         echo "CONFIG_BBG=y" >> common/arch/arm64/configs/gki_defconfig
         sed -i '/^config LSM$/,/^help$/{ /^[[:space:]]*default/ { /baseband_guard/! s/selinux/selinux,baseband_guard/ } }' common/security/Kconfig
         
@@ -2540,6 +2556,15 @@ runs:
         KERNEL_UNAME=$(strings "$IMG" | grep -E 'Linux version.*#' | tail -n1)
         echo "Kernel Uname: $KERNEL_UNAME"
         echo "KERNEL_UNAME=$KERNEL_UNAME" >> "$GITHUB_ENV"
+        if [ "$OP_MODEL" = 'OP15' ]; then
+          case "$KERNEL_UNAME" in
+            *'Linux version 6.12.23-android16-'*) ;;
+            *) echo "::error::Compiled OP15 Image has the wrong release: $KERNEL_UNAME"; exit 1 ;;
+          esac
+          grep -qx 'CONFIG_KSU=y' "$COMMON_KERNEL_FOLDER/out/.config"
+          grep -qx 'CONFIG_KSU_SUSFS=y' "$COMMON_KERNEL_FOLDER/out/.config"
+          echo 'Compiled OP15 Image: 6.12.23, KernelSU + SUSFS enabled PASS' >> "$GITHUB_STEP_SUMMARY"
+        fi
         
         printf 'warnings_count=%s\n' "$WARNINGS_COUNT" >> "$GITHUB_OUTPUT"
         printf 'image_sha256=%s\n' "$IMG_SHA256" >> "$GITHUB_OUTPUT"
@@ -2604,6 +2629,18 @@ runs:
         mkdir -p "$ARTIFACTS_FOLDER"
         
         echo "Creating flashable ZIP: $ZIP_NAME"
+        if [ "$OP_MODEL" = 'OP15' ]; then
+          cp "$CONFIG_FOLDER/manifest.xml" BUILD_MANIFEST.xml
+          {
+            echo "Kernel: $KERNEL_FULL_VER"
+            echo "KernelSU: $KSU_COMMIT_SHA"
+            echo "SUSFS: $SUSFS_COMMIT_SHA"
+            echo "WildKernels patches: $(git -C "$KERNEL_PATCHES_FOLDER" rev-parse HEAD)"
+            echo "Baseband-guard: ${BBG_COMMIT_SHA:-disabled}"
+            echo "Compiled Image SHA256: $(sha256sum Image | awk '{print $1}')"
+            echo 'Runtime boot and hardware behavior require on-device verification.'
+          } > BUILD_SOURCE.txt
+        fi
         
         if ! zip -r9 "$ZIP_NAME" ./* \
              -x "*.git*" \

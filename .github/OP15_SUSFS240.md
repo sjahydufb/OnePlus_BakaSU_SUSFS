@@ -1,39 +1,37 @@
-# OP15 SUSFS 2.4.0 integration
+# OP15 6.12.23 with SUSFS 2.4.0
 
-This branch upgrades the OP15 build from SUSFS 2.3.0 to the upstream
-Android 16 / 6.12 source pinned below. The original working branch remains
-`op15-ksu888a-susfs-nodroid-web`.
+The phone runs kernel 6.12.23. The 6.12.58 candidate from run
+52731092481 compiled successfully but bootlooped on this phone; the user
+restored stock boot. Do not use that 6.12.58 artifact for this repair.
 
-| Component | Source revision |
+This branch restores the actual 6.12.23 platform source, not just the
+kernel release string. The original working branch remains
+`op15-ksu888a-susfs-nodroid-web` (successful run 41080581588).
+Its artifact contains 6.12.23, official KernelSU 32708 and SUSFS 2.3.0.
+
+| Component | Pinned revision |
 | --- | --- |
-| KernelSU, official tiann repository | `747fc27a73651f152578496f953ee0efb6787919` |
-| SUSFS, `gki-android16-6.12`, version 2.4.0 | `b98fcee22aca27bf4ca44f6bffd0008f7bcbfa6a` |
-| OP15 common kernel, version 6.12.58 | `4f5102fdbc811bcc0fd952daaa584db66d40c725` |
-| Matching OP15 modules and device tree | `4c03af1d6d462b9573a7a9f85b983c6bae49497a` |
-| WildKernels kernel patches | `7960104be8495dcd0a06a0a6c05cddfebc922827` |
+| OP15 common kernel, actual Makefile version 6.12.23 | `d9053b907db4bb5da938e9cf947d0ae32302ceaf` |
+| Historical OP15 modules and device tree | `5ab2a689ff87d7d28c511f1762cf41c1b90d965a` |
+| WildKernels kernel patches | `c78291aeb0dca025f21e6b197e0aa4fde42e065d` |
+| Baseband-guard | `028ff7fd509e2104596da7cc1ef8e6ce2a0c9082` |
+| Official KernelSU, version 32787 | `747fc27a73651f152578496f953ee0efb6787919` |
+| SUSFS, Android 16 / 6.12, version 2.4.0 | `b98fcee22aca27bf4ca44f6bffd0008f7bcbfa6a` |
 
-SUSFS 2.4 uses the upstream SELinux integration. The old KSU888a-specific
-PR3938 source assertions are replaced with checksums of all 31 files
-produced by applying the existing 6.12 include-path compatibility step and
-the official SUSFS patch to the pinned KernelSU. Both preflight and the
-kernel build run the same compatibility script before patching.
-This is a source integrity check, not a runtime Duck Detector result.
+The four historical source revisions are recovered from each upstream
+branch's latest commit before the old successful run started on
+2026-10-30. The old build used moving refs, so this is a reconstruction
+from upstream history, not a claim that its logs recorded these hashes.
+The toolchain remains the old pinned clang r547379 and Rust 1.82.0.
 
-The OP15 configuration keeps `susfs: true`, `ds: false`, `lxc_ds: false`.
-SUSFS source archives and their integration patches are checked against
-the committed SHA-256 manifest before patching.
+The pipeline checks the two platform source pins before starting the
+build, then requires the downloaded Makefile to report Android 16 and
+6.12.23 before patching. It preserves `susfs: true`, `ds: false`, and
+`lxc_ds: false`. The 31-file KernelSU integration checksum includes the
+same shared 6.12 include-path compatibility step in preflight and build.
 
-Pushing this branch or manually running **OP15 SUSFS 2.4.0 validation**
-runs the source preflight, compiles the OP15 kernel with O2 and a clean
-build, and uploads its AnyKernel3 artifact. It does not create a release
-or flash a device.
-
-Local validation applied the actual workflow SUSFS step to both pinned
-sources, including the existing OnePlus smaps-rollup adaptation, with
-no remaining patch rejects. Post-integration checksums passed for all
-31 KernelSU files. A full kernel compilation and on-device boot, root,
-Wi-Fi, touch, camera, and detector behavior require separate validation.
-
-This candidate targets the published OP15 6.12.58 sources. Device firmware
-and kernel information must be compared before choosing a package to flash;
-the previous successfully built package used 6.12.23.
+Pushes to `op15-susfs240-6.12.23-fix` run a clean O2 build. The workflow
+uploads an AnyKernel3 artifact without creating a release or flashing a
+phone. A successful build is not an on-device boot test. The exact
+bootloop cause still needs the phone's panic/boot log; matching the base
+addresses the confirmed version mismatch only.

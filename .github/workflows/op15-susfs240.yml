@@ -1,9 +1,9 @@
-name: OP15 SUSFS 2.4.0 validation
-run-name: OP15 6.12.58 | SUSFS 2.4.0 | KernelSU 747fc27
+name: OP15 6.12.23 SUSFS 2.4.0 validation
+run-name: OP15 6.12.23 | SUSFS 2.4.0 | KernelSU 747fc27
 
 on:
   push:
-    branches: [op15-susfs240-nodroid-20261230]
+    branches: [op15-susfs240-6.12.23-fix]
   workflow_dispatch:
 
 permissions:
@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   preflight:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -42,6 +42,7 @@ jobs:
           (cd preflight-ksu && sha256sum --check ../.github/patches/op15-ksu-susfs240.sha256)
           python3 - <<'PY'
           import json
+          import xml.etree.ElementTree as ET
           from pathlib import Path
           config = json.loads(Path('configs/oos16/OP15.json').read_text())
           assert config['model'] == 'OP15'
@@ -50,7 +51,11 @@ jobs:
           assert config['susfs'] is True
           assert config['ds'] is False
           assert config['lxc_ds'] is False
-          print('OP15 source pins, SUSFS 2.4.0 patch and NoDroid config: PASS')
+          manifest = ET.parse('manifests/oos16/oneplus_15_w.xml').getroot()
+          projects = {p.attrib['name']: p.attrib['revision'] for p in manifest.findall('project')}
+          assert projects['android_kernel_common_oneplus_sm8850'] == 'd9053b907db4bb5da938e9cf947d0ae32302ceaf'
+          assert projects['android_kernel_modules_and_devicetree_oneplus_sm8850'] == '5ab2a689ff87d7d28c511f1762cf41c1b90d965a'
+          print('OP15 6.12.23 source pins, SUSFS 2.4.0 patch and NoDroid config: PASS')
           PY
 
   build:
