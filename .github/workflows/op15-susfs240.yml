@@ -1,4 +1,5 @@
 name: OP15 SUSFS 2.4.0 validation
+run-name: OP15 6.12.58 | SUSFS 2.4.0 | KernelSU 747fc27
 
 on:
   push:
