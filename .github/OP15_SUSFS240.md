@@ -14,7 +14,9 @@ Android 16 / 6.12 source pinned below. The original working branch remains
 
 SUSFS 2.4 uses the upstream SELinux integration. The old KSU888a-specific
 PR3938 source assertions are replaced with checksums of all 31 files
-produced by applying the official SUSFS patch to the pinned KernelSU.
+produced by applying the existing 6.12 include-path compatibility step and
+the official SUSFS patch to the pinned KernelSU. Both preflight and the
+kernel build run the same compatibility script before patching.
 This is a source integrity check, not a runtime Duck Detector result.
 
 The OP15 configuration keeps `susfs: true`, `ds: false`, `lxc_ds: false`.

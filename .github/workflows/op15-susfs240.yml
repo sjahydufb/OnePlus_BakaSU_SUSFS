@@ -36,6 +36,7 @@ jobs:
             --output preflight-susfs.tar.gz
           tar -xzf preflight-susfs.tar.gz --strip-components=1 -C preflight-susfs
           (cd preflight-susfs && sha256sum --check ../.github/patches/op15-susfs240-input.sha256)
+          bash "$GITHUB_WORKSPACE/.github/scripts/ksu612-include-paths.sh" "$GITHUB_WORKSPACE/preflight-ksu"
           git -C preflight-ksu apply --check "$GITHUB_WORKSPACE/preflight-susfs/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch"
           git -C preflight-ksu apply "$GITHUB_WORKSPACE/preflight-susfs/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch"
           (cd preflight-ksu && sha256sum --check ../.github/patches/op15-ksu-susfs240.sha256)
