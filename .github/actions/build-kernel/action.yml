@@ -913,8 +913,8 @@ runs:
       if: ${{ env.OP_MODEL == 'OP15' }}
       run: |
         set -euo pipefail
-        [ '${{ inputs.ksu_type }}' = 'KSU' ] || { echo '::error::Select KSU (not BakaSU)'; exit 1; }
-        [ '${{ inputs.ksu_branch_or_hash }}' = '747fc27a73651f152578496f953ee0efb6787919' ] || { echo '::error::Wrong KernelSU SHA for SUSFS 2.4'; exit 1; }
+        [ '${{ inputs.ksu_type }}' = 'BakaSU' ] || { echo '::error::OP15 requires BakaSU for this build'; exit 1; }
+        [ '${{ inputs.ksu_branch_or_hash }}' = '177b01445693d697d8d0bfb03b9a07debbdd9053' ] || { echo '::error::Wrong BakaSU SHA'; exit 1; }
         [ '${{ inputs.susfs_commit_hash_or_branch }}' = 'b98fcee22aca27bf4ca44f6bffd0008f7bcbfa6a' ] || { echo '::error::Wrong SUSFS SHA'; exit 1; }
         [ "$OP_SUSFS" = 'true' ] || { echo '::error::SUSFS must be true'; exit 1; }
         [ "$OP_DS" = 'false' ] || { echo '::error::DroidSpaces must be false'; exit 1; }
@@ -1003,50 +1003,50 @@ runs:
         echo "✅ KernelSU added (commit: ${KSU_COMMIT_SHA:0:8})"
         echo "::endgroup::"
 
-    - name: Add BakaSU (The Sukisaku Project)
+    - name: Add pinned BakaSU 35354
       shell: bash
       if: ${{ inputs.ksu_type == 'BakaSU' }}
       run: |
         set -euo pipefail
-        echo "::group::Add BakaSU"
+        echo "::group::Add BakaSU 35354"
         cd "$KERNEL_PLATFORM_FOLDER"
-        echo "Adding BakaSU..."
-        
-        if [ "${{ inputs.ksu_branch_or_hash }}" = "" ]; then
-          curl --fail --location --proto '=https' -LSs "https://raw.githubusercontent.com/Baka-SU/BakaSU/main/kernel/setup.sh" | bash -
-        else
-          curl --fail --location --proto '=https' -LSs "https://raw.githubusercontent.com/Baka-SU/BakaSU/main/kernel/setup.sh" | bash -s "${{ inputs.ksu_branch_or_hash }}"
-        fi
-        
+        expected=177b01445693d697d8d0bfb03b9a07debbdd9053
+        [ '${{ inputs.ksu_branch_or_hash }}' = "$expected" ] || { echo '::error::Wrong BakaSU input'; exit 1; }
+        curl --fail --location --proto '=https' --retry 3 -sS \
+          "https://raw.githubusercontent.com/Baka-SU/BakaSU/$expected/kernel/setup.sh" | bash -s "$expected"
         cd KernelSU
-        
-        BASE_VERSION=30700
-        KSU_VERSION=$(expr $(/usr/bin/git rev-list --count HEAD) "+" $BASE_VERSION)
-        
-        KSU_COMMIT_SHA=$(git rev-parse HEAD)
-        echo "KSU_COMMIT_SHA=$KSU_COMMIT_SHA" >> $GITHUB_ENV
-        
-        cd ..
-        
-        echo "BakaSU" >> "${ARTIFACTS_FOLDER}/${OP_MODEL}_${OP_OS_VERSION}.txt"
+        actual="$(git rev-parse HEAD)"
+        if [ "$actual" != "$expected" ]; then
+          git fetch --no-tags origin "$expected"
+          git checkout --detach "$expected"
+        fi
+        [ "$(git rev-parse HEAD)" = "$expected" ] || { echo '::error::BakaSU source checkout mismatch'; exit 1; }
+        if [ -f .git/shallow ]; then git fetch --unshallow origin; fi
+        KSU_VERSION=$((30700 + $(git rev-list --count HEAD)))
+        [ "$KSU_VERSION" = 35354 ] || { echo "::error::Wrong BakaSU version: $KSU_VERSION"; exit 1; }
+        (sha256sum --check "$GITHUB_WORKSPACE/.github/patches/op15-bakasu35354.sha256")
+        {
+          echo "KSU_COMMIT_SHA=$expected"
+          echo "KSUVER=$KSU_VERSION"
+          echo 'NEED_HOOKS=false'
+        } >> "$GITHUB_ENV"
+        echo 'CONFIG_KSU=y' >> "$COMMON_KERNEL_FOLDER/arch/arm64/configs/gki_defconfig"
+        echo 'BakaSU' >> "${ARTIFACTS_FOLDER}/${OP_MODEL}_${OP_OS_VERSION}.txt"
         echo "$KSU_VERSION" >> "${ARTIFACTS_FOLDER}/${OP_MODEL}_${OP_OS_VERSION}.txt"
-        echo "KSUVER=$KSU_VERSION" >> $GITHUB_ENV
-        
         echo "BakaSU Version: $KSU_VERSION"
-        echo "✅ BakaSU added (commit: ${KSU_COMMIT_SHA:0:8})"
+        echo "BakaSU source: $expected"
         echo "::endgroup::"
 
-    - name: Verify OP15 KernelSU and SUSFS source pins
-      if: ${{ inputs.ksu_type == 'KSU' && env.OP_MODEL == 'OP15' }}
+    - name: Verify OP15 BakaSU and SUSFS source pins
+      if: ${{ inputs.ksu_type == 'BakaSU' && env.OP_MODEL == 'OP15' }}
       shell: bash
       run: |
         set -euo pipefail
-        expected="747fc27a73651f152578496f953ee0efb6787919"
         actual="$(git -C "$KSU_FOLDER" rev-parse HEAD)"
-        [ "$actual" = "$expected" ] || { echo "::error::Wrong KernelSU commit: $actual"; exit 1; }
+        [ "$actual" = '177b01445693d697d8d0bfb03b9a07debbdd9053' ] || { echo "::error::Wrong BakaSU commit: $actual"; exit 1; }
         [ "$SUSFS_COMMIT_SHA" = 'b98fcee22aca27bf4ca44f6bffd0008f7bcbfa6a' ] || { echo '::error::SUSFS source pin mismatch'; exit 1; }
         (cd "$SUSFS_FOLDER" && sha256sum --check "$GITHUB_WORKSPACE/.github/patches/op15-susfs240-input.sha256")
-        echo "KernelSU pinned: $actual; SUSFS pinned: $SUSFS_COMMIT_SHA" >> "$GITHUB_STEP_SUMMARY"
+        echo "BakaSU 35354 pinned: $actual; SUSFS pinned: $SUSFS_COMMIT_SHA" >> "$GITHUB_STEP_SUMMARY"
 
     - name: Apply SUSFS Patches
       shell: bash
@@ -1323,15 +1323,6 @@ runs:
           fi
         fi
 
-        if [ "${{ inputs.ksu_type }}" = "BakaSU" ]; then
-          exec_file="./fs/exec.c"
-          sed -i '/extern int ksu_install_su_fd(void);/d; /^[[:space:]]*ksu_install_su_fd();$/d' "$exec_file"
-          if grep -Fq 'ksu_install_su_fd' "$exec_file"; then
-            echo "::error::Failed to remove unsupported BakaSU ksu_install_su_fd() call"
-            exit 1
-          fi
-        fi
-
         # SUSFS targets the newer four-argument API, while some OnePlus 5.10
         # trees still expose the original three-argument set_nameidata().
         namei_file="./fs/namei.c"
@@ -1460,24 +1451,24 @@ runs:
         
         echo "::endgroup::"
         
-    - name: Verify OP15 SUSFS 2.4 integration
-      if: ${{ inputs.ksu_type == 'KSU' && env.OP_SUSFS == 'true' && env.OP_MODEL == 'OP15' }}
+    - name: Verify OP15 BakaSU SUSFS 2.4 integration
+      if: ${{ inputs.ksu_type == 'BakaSU' && env.OP_SUSFS == 'true' && env.OP_MODEL == 'OP15' }}
       shell: bash
       run: |
         set -euo pipefail
-        kc="$KSU_FOLDER/kernel/Kconfig"
-        [ -f "$kc" ] || { echo "::error::KernelSU Kconfig missing"; exit 1; }
-        (cd "$KSU_FOLDER" && sha256sum --check "$GITHUB_WORKSPACE/.github/patches/op15-ksu-susfs240.sha256")
-        grep -Eq '^[[:space:]]*config[[:space:]]+KSU_SUSFS[[:space:]]*$' "$kc" || {
-          echo "::error::SUSFS Kconfig integration missing"; exit 1;
-        }
-        [ -f "$COMMON_KERNEL_FOLDER/fs/susfs.c" ] || { echo "::error::SUSFS kernel source missing"; exit 1; }
-        grep -qx '#define SUSFS_VERSION "v2.4.0"' "$COMMON_KERNEL_FOLDER/include/linux/susfs.h" || { echo '::error::SUSFS version mismatch'; exit 1; }
+        (cd "$KSU_FOLDER" && sha256sum --check "$GITHUB_WORKSPACE/.github/patches/op15-bakasu35354.sha256")
+        grep -qx '#define SUSFS_VERSION "v2.4.0"' "$COMMON_KERNEL_FOLDER/include/linux/susfs.h"
+        grep -Eq '^[[:space:]]*config[[:space:]]+KSU_SUSFS[[:space:]]*$' "$KSU_FOLDER/kernel/Kconfig"
+        grep -Eq '^[[:space:]]*config[[:space:]]+KSU_MULTI_MANAGER_SUPPORT[[:space:]]*$' "$KSU_FOLDER/kernel/Kconfig"
+        grep -Fq 'ksu_handle_post_execveat_sucompat(&fd' "$COMMON_KERNEL_FOLDER/fs/exec.c"
+        grep -Fq 'int ksu_handle_post_execveat_sucompat(' "$KSU_FOLDER/kernel/feature/sucompat.c"
+        grep -Fq 'int ksu_install_su_fd(void)' "$KSU_FOLDER/kernel/supercall/supercall.c"
         defconfig="$COMMON_KERNEL_FOLDER/arch/arm64/configs/gki_defconfig"
-        grep -qx 'CONFIG_KSU=y' "$defconfig" || { echo 'CONFIG_KSU=y' >> "$defconfig"; }
-        grep -qx 'CONFIG_KSU_SUSFS=y' "$defconfig" || { echo 'CONFIG_KSU_SUSFS=y' >> "$defconfig"; }
-        echo "Verified the exact upstream KernelSU + SUSFS 2.4 integration, including SELinux sources"
-        echo "Built-in SUSFS patch integration source check: PASS" >> "$GITHUB_STEP_SUMMARY"
+        grep -qx 'CONFIG_KSU=y' "$defconfig"
+        grep -qx 'CONFIG_KSU_SUSFS=y' "$defconfig"
+        echo 'Verified BakaSU 35354 native SUSFS integration; upstream manager verification retained'
+        echo 'BakaSU 35354 / SUSFS 2.4 source integration: PASS' >> "$GITHUB_STEP_SUMMARY"
+
     - name: Add BBG
       if: ${{ env.OP_BBG == 'true' }}
       shell: bash
@@ -2563,7 +2554,10 @@ runs:
           esac
           grep -qx 'CONFIG_KSU=y' "$COMMON_KERNEL_FOLDER/out/.config"
           grep -qx 'CONFIG_KSU_SUSFS=y' "$COMMON_KERNEL_FOLDER/out/.config"
-          echo 'Compiled OP15 Image: 6.12.23, KernelSU + SUSFS enabled PASS' >> "$GITHUB_STEP_SUMMARY"
+          grep -qx 'CONFIG_KSU_MULTI_MANAGER_SUPPORT=y' "$COMMON_KERNEL_FOLDER/out/.config"
+          [ "$KSUVER" = 35354 ]
+          [ '${{ inputs.ksu_type }}' = 'BakaSU' ]
+          echo 'Compiled OP15 Image: 6.12.23, BakaSU 35354 + SUSFS enabled PASS' >> "$GITHUB_STEP_SUMMARY"
         fi
         
         printf 'warnings_count=%s\n' "$WARNINGS_COUNT" >> "$GITHUB_OUTPUT"
@@ -2633,7 +2627,8 @@ runs:
           cp "$CONFIG_FOLDER/manifest.xml" BUILD_MANIFEST.xml
           {
             echo "Kernel: $KERNEL_FULL_VER"
-            echo "KernelSU: $KSU_COMMIT_SHA"
+            echo "Root implementation: BakaSU"
+            echo "BakaSU: $KSU_COMMIT_SHA"
             echo "SUSFS: $SUSFS_COMMIT_SHA"
             echo "WildKernels patches: $(git -C "$KERNEL_PATCHES_FOLDER" rev-parse HEAD)"
             echo "Baseband-guard: ${BBG_COMMIT_SHA:-disabled}"

@@ -1,16 +1,16 @@
-name: OP15 6.12.23 SUSFS 2.4.0 validation
-run-name: OP15 6.12.23 | SUSFS 2.4.0 | KernelSU 747fc27
+name: OP15 BakaSU 35354 SUSFS 2.4.0
+run-name: OP15 6.12.23 | BakaSU 35354 | SUSFS 2.4.0
 
 on:
   push:
-    branches: [op15-susfs240-6.12.23-fix]
+    branches: [op15-bakasu35354-susfs240-6.12.23]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: op15-susfs240-${{ github.ref }}
+  group: op15-bakasu35354-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -19,27 +19,30 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - name: Fetch the pinned KernelSU source
+      - name: Fetch the pinned official BakaSU source
         uses: actions/checkout@v4
         with:
-          repository: tiann/KernelSU
-          ref: 747fc27a73651f152578496f953ee0efb6787919
-          path: preflight-ksu
+          repository: Baka-SU/BakaSU
+          ref: 177b01445693d697d8d0bfb03b9a07debbdd9053
+          path: preflight-bakasu
+          fetch-depth: 0
           persist-credentials: false
-      - name: Check and apply the pinned SUSFS 2.4.0 integration
+      - name: Verify BakaSU 35354 and native SUSFS 2.4 integration
         shell: bash
         run: |
           set -euo pipefail
+          [ "$(git -C preflight-bakasu rev-parse HEAD)" = '177b01445693d697d8d0bfb03b9a07debbdd9053' ]
+          [ "$((30700 + $(git -C preflight-bakasu rev-list --count HEAD)))" = 35354 ]
+          (cd preflight-bakasu && sha256sum --check ../.github/patches/op15-bakasu35354.sha256)
           mkdir preflight-susfs
           curl --fail --show-error --location --proto '=https' --retry 3 \
             'https://gitlab.com/api/v4/projects/56471372/repository/archive.tar.gz?sha=b98fcee22aca27bf4ca44f6bffd0008f7bcbfa6a' \
             --output preflight-susfs.tar.gz
           tar -xzf preflight-susfs.tar.gz --strip-components=1 -C preflight-susfs
           (cd preflight-susfs && sha256sum --check ../.github/patches/op15-susfs240-input.sha256)
-          bash "$GITHUB_WORKSPACE/.github/scripts/ksu612-include-paths.sh" "$GITHUB_WORKSPACE/preflight-ksu"
-          git -C preflight-ksu apply --check "$GITHUB_WORKSPACE/preflight-susfs/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch"
-          git -C preflight-ksu apply "$GITHUB_WORKSPACE/preflight-susfs/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch"
-          (cd preflight-ksu && sha256sum --check ../.github/patches/op15-ksu-susfs240.sha256)
+          grep -qx 'REPO_NAME := BakaSU' preflight-bakasu/kernel/Kbuild
+          grep -Fq 'config KSU_SUSFS_PRIORITY_UID_FILTER' preflight-bakasu/kernel/Kconfig
+          grep -Fq 'int ksu_install_su_fd(void)' preflight-bakasu/kernel/supercall/supercall.c
           python3 - <<'PY'
           import json
           import xml.etree.ElementTree as ET
@@ -48,14 +51,14 @@ jobs:
           assert config['model'] == 'OP15'
           assert config['android_version'] == 'android16'
           assert config['kernel_version'] == '6.12'
+          assert config['uname'] == 'OP-BakaSU-SUSFS240'
           assert config['susfs'] is True
           assert config['ds'] is False
           assert config['lxc_ds'] is False
-          manifest = ET.parse('manifests/oos16/oneplus_15_w.xml').getroot()
-          projects = {p.attrib['name']: p.attrib['revision'] for p in manifest.findall('project')}
+          projects = {p.attrib['name']: p.attrib['revision'] for p in ET.parse('manifests/oos16/oneplus_15_w.xml').getroot().findall('project')}
           assert projects['android_kernel_common_oneplus_sm8850'] == 'd9053b907db4bb5da938e9cf947d0ae32302ceaf'
           assert projects['android_kernel_modules_and_devicetree_oneplus_sm8850'] == '5ab2a689ff87d7d28c511f1762cf41c1b90d965a'
-          print('OP15 6.12.23 source pins, SUSFS 2.4.0 patch and NoDroid config: PASS')
+          print('OP15 6.12.23 / BakaSU 35354 / SUSFS 2.4.0 source checks: PASS')
           PY
 
   build:
@@ -68,8 +71,8 @@ jobs:
       make_release: false
       op_model: OOS16
       config_path: configs/oos16/OP15.json
-      ksu_type: KSU
-      ksu_branch_or_hash: 747fc27a73651f152578496f953ee0efb6787919
+      ksu_type: BakaSU
+      ksu_branch_or_hash: 177b01445693d697d8d0bfb03b9a07debbdd9053
       android16-6_12_susfs_branch_or_commit: b98fcee22aca27bf4ca44f6bffd0008f7bcbfa6a
       optimize_level: O2
       clean_build: true

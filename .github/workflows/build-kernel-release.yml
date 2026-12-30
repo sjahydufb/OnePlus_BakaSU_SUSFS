@@ -27,11 +27,11 @@ on:
         description: Select KSU Type
         required: false
         type: string
-        default: KSU
+        default: BakaSU
       ksu_branch_or_hash:
         description: KSU branch or commit hash
         type: string
-        default: 747fc27a73651f152578496f953ee0efb6787919
+        default: 177b01445693d697d8d0bfb03b9a07debbdd9053
       optimize_level:
         description: Compiler optimization level
         required: false
@@ -113,11 +113,11 @@ on:
         options:
           - BakaSU
           - KSU
-        default: 'KSU'
+        default: 'BakaSU'
       ksu_branch_or_hash:
         description: 'KSU branch or commit hash'
         type: string
-        default: '747fc27a73651f152578496f953ee0efb6787919'
+        default: '177b01445693d697d8d0bfb03b9a07debbdd9053'
       optimize_level:
         description: "Compiler optimization level"
         required: true
