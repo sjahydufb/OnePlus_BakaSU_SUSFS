@@ -1,18 +1,17 @@
 name: 'Download and configure Kernel Source code'
+description: 'Download the configured kernel, modules and toolchain sources'
 
 inputs:
   source_location:
     description: 'Folder path to save Kernel source'
     required: true
-    type: string
   github_token:
     description: 'GitHub Token'
     required: true
   debug:
     description: 'Enable Logs'
     required: false
-    type: boolean
-    default: false
+    default: 'false'
 
 runs:
   using: 'composite'

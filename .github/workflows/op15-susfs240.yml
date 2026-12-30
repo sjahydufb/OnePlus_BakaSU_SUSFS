@@ -1,0 +1,69 @@
+name: OP15 SUSFS 2.4.0 validation
+
+on:
+  push:
+    branches: [op15-susfs240-nodroid-20261230]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: op15-susfs240-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the pinned KernelSU source
+        uses: actions/checkout@v4
+        with:
+          repository: tiann/KernelSU
+          ref: 747fc27a73651f152578496f953ee0efb6787919
+          path: preflight-ksu
+          persist-credentials: false
+      - name: Check and apply the pinned SUSFS 2.4.0 integration
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir preflight-susfs
+          curl --fail --show-error --location --proto '=https' --retry 3 \
+            'https://gitlab.com/api/v4/projects/56471372/repository/archive.tar.gz?sha=b98fcee22aca27bf4ca44f6bffd0008f7bcbfa6a' \
+            --output preflight-susfs.tar.gz
+          tar -xzf preflight-susfs.tar.gz --strip-components=1 -C preflight-susfs
+          (cd preflight-susfs && sha256sum --check ../.github/patches/op15-susfs240-input.sha256)
+          git -C preflight-ksu apply --check "$GITHUB_WORKSPACE/preflight-susfs/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch"
+          git -C preflight-ksu apply "$GITHUB_WORKSPACE/preflight-susfs/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch"
+          (cd preflight-ksu && sha256sum --check ../.github/patches/op15-ksu-susfs240.sha256)
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          config = json.loads(Path('configs/oos16/OP15.json').read_text())
+          assert config['model'] == 'OP15'
+          assert config['android_version'] == 'android16'
+          assert config['kernel_version'] == '6.12'
+          assert config['susfs'] is True
+          assert config['ds'] is False
+          assert config['lxc_ds'] is False
+          print('OP15 source pins, SUSFS 2.4.0 patch and NoDroid config: PASS')
+          PY
+
+  build:
+    needs: preflight
+    permissions:
+      contents: write
+      actions: write
+    uses: ./.github/workflows/build-kernel-release.yml
+    with:
+      make_release: false
+      op_model: OOS16
+      config_path: configs/oos16/OP15.json
+      ksu_type: KSU
+      ksu_branch_or_hash: 747fc27a73651f152578496f953ee0efb6787919
+      android16-6_12_susfs_branch_or_commit: b98fcee22aca27bf4ca44f6bffd0008f7bcbfa6a
+      optimize_level: O2
+      clean_build: true
+      debug: false
+      mirror_toolchains: false

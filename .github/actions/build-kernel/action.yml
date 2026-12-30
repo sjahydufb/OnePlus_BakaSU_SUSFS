@@ -4,44 +4,33 @@ inputs:
   op_config_json:
     description: 'JSON string containing full device config'
     required: true
-    type: string
   ksu_type:
     description: 'Select KSU Type'
     required: true
-    type: choice
-    options:
-      - KSU
-      - BakaSU
   ksu_branch_or_hash:
     description: 'KSU branch or commit hash (empty = auto-detect by ksu_type)'
     required: false
-    type: string
     default: ""
   susfs_commit_hash_or_branch:
     description: 'SUSFS branch or commit hash (empty = auto-detect by kernel version)'
     required: false
-    type: string
     default: ""
   build_timestamp:
     description: 'Custom kernel build timestamp shown in uname -a (e.g. "Tue Feb 10 10:01:02 UTC 2026"). Leave empty to use the current build time.'
     required: false
-    type: string
     default: ''
   optimize_level:
     description: 'Compiler optimization level (O2 or O3)'
     required: false
-    type: string
     default: O2
   clean:
     description: 'Force clean build without ccache acceleration'
     required: false
-    type: boolean
-    default: false
+    default: 'false'
   debug:
     description: 'Enable dumping debug related artifacts'
     required: false
-    type: boolean
-    default: false
+    default: 'false'
   github_token:
     description: 'GitHub Token'
     required: true
@@ -886,6 +875,8 @@ runs:
         }
         
         retry_clone "https://github.com/WildKernels/kernel_patches.git" "main" "1"
+        git -C "$KERNEL_PATCHES_FOLDER" fetch --depth 1 origin 7960104be8495dcd0a06a0a6c05cddfebc922827
+        git -C "$KERNEL_PATCHES_FOLDER" checkout --detach 7960104be8495dcd0a06a0a6c05cddfebc922827
         
         if [ "${{ env.OP_SUSFS }}" = true ]; then
           echo "Using SUSFS branch/commit: $SUSFS_BRANCH"
@@ -909,13 +900,14 @@ runs:
         echo "::endgroup::"
 
 
-    - name: Guard OP15 KSU888a SUSFS NoDroid build inputs
+    - name: Guard OP15 SUSFS 2.4 NoDroid build inputs
       shell: bash
       if: ${{ env.OP_MODEL == 'OP15' }}
       run: |
         set -euo pipefail
         [ '${{ inputs.ksu_type }}' = 'KSU' ] || { echo '::error::Select KSU (not BakaSU)'; exit 1; }
-        [ '${{ inputs.ksu_branch_or_hash }}' = '888a8ee59b599dfa0f97ec722d2a0d3374876f52' ] || { echo '::error::Wrong KernelSU SHA'; exit 1; }
+        [ '${{ inputs.ksu_branch_or_hash }}' = '747fc27a73651f152578496f953ee0efb6787919' ] || { echo '::error::Wrong KernelSU SHA for SUSFS 2.4'; exit 1; }
+        [ '${{ inputs.susfs_commit_hash_or_branch }}' = 'b98fcee22aca27bf4ca44f6bffd0008f7bcbfa6a' ] || { echo '::error::Wrong SUSFS SHA'; exit 1; }
         [ "$OP_SUSFS" = 'true' ] || { echo '::error::SUSFS must be true'; exit 1; }
         [ "$OP_DS" = 'false' ] || { echo '::error::DroidSpaces must be false'; exit 1; }
         [ "$OP_LXC_DS" = 'false' ] || { echo '::error::LXC DS must be false'; exit 1; }
@@ -931,9 +923,9 @@ runs:
         echo "Adding KernelSU..."
         KSU_INPUT="${{ inputs.ksu_branch_or_hash }}"
         if [ -z "$KSU_INPUT" ]; then
-          curl --fail --location --proto '=https' -LSs "https://raw.githubusercontent.com/tiann/KernelSU/main/kernel/setup.sh" | bash -
+          curl --fail --location --proto '=https' -LSs "https://raw.githubusercontent.com/tiann/KernelSU/747fc27a73651f152578496f953ee0efb6787919/kernel/setup.sh" | bash -
         else
-          curl --fail --location --proto '=https' -LSs "https://raw.githubusercontent.com/tiann/KernelSU/main/kernel/setup.sh" | bash -s "$KSU_INPUT"
+          curl --fail --location --proto '=https' -LSs "https://raw.githubusercontent.com/tiann/KernelSU/747fc27a73651f152578496f953ee0efb6787919/kernel/setup.sh" | bash -s "$KSU_INPUT"
         fi
 
         # setup.sh may silently fall back to main if the requested commit tree
@@ -1038,24 +1030,17 @@ runs:
         echo "✅ BakaSU added (commit: ${KSU_COMMIT_SHA:0:8})"
         echo "::endgroup::"
 
-    - name: Verify OP15 KSU commit and PR3938 source
-      if: ${{ inputs.ksu_type == 'KSU' }}
+    - name: Verify OP15 KernelSU and SUSFS source pins
+      if: ${{ inputs.ksu_type == 'KSU' && env.OP_MODEL == 'OP15' }}
       shell: bash
       run: |
         set -euo pipefail
-        expected="888a8ee59b599dfa0f97ec722d2a0d3374876f52"
-        expected_blob="b49e00cdd07bfaf760aec1d09ed280537db8e41b"
+        expected="747fc27a73651f152578496f953ee0efb6787919"
         actual="$(git -C "$KSU_FOLDER" rev-parse HEAD)"
         [ "$actual" = "$expected" ] || { echo "::error::Wrong KernelSU commit: $actual"; exit 1; }
-        file="$KSU_FOLDER/kernel/feature/selinux_hide.c"
-        [ -f "$file" ] || { echo "::error::Missing selinux_hide.c"; exit 1; }
-        blob="$(git -C "$KSU_FOLDER" hash-object kernel/feature/selinux_hide.c)"
-        [ "$blob" = "$expected_blob" ] || {
-          echo "::error::SELinux source differs from PR #3938 blob: $blob"
-          exit 1
-        }
-        echo "Verified KernelSU $actual with exact PR #3938 SELinux source $blob"
-        echo "KSU PR3938 pinned: $actual ($blob)" >> "$GITHUB_STEP_SUMMARY"
+        [ "$SUSFS_COMMIT_SHA" = 'b98fcee22aca27bf4ca44f6bffd0008f7bcbfa6a' ] || { echo '::error::SUSFS source pin mismatch'; exit 1; }
+        (cd "$SUSFS_FOLDER" && sha256sum --check "$GITHUB_WORKSPACE/.github/patches/op15-susfs240-input.sha256")
+        echo "KernelSU pinned: $actual; SUSFS pinned: $SUSFS_COMMIT_SHA" >> "$GITHUB_STEP_SUMMARY"
 
     - name: Apply SUSFS Patches
       shell: bash
@@ -1101,7 +1086,7 @@ runs:
               echo "ℹ️ Skipping KernelSU folder patch for BakaSU"
             fi
             ;;
-          "v2.2.0"|"v2.3.0")
+          "v2.2.0"|"v2.3.0"|"v2.4.0")
             if [ "${{ inputs.ksu_type }}" = "KSU" ]; then
               cd "$KSU_FOLDER"
               patch -p1 --forward < "$SUSFS_FOLDER/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch"
@@ -1463,35 +1448,29 @@ runs:
         CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y
         CONFIG_KSU_SUSFS_OPEN_REDIRECT=y
         CONFIG_KSU_SUSFS_SUS_MAP=y
+        CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y
         CONFIG_KSU_SUSFS_SUS_SU=n
         EOF
         
         echo "::endgroup::"
         
-    - name: Verify SUSFS plus PR3938 survived integration
-      if: ${{ inputs.ksu_type == 'KSU' && env.OP_SUSFS == 'true' }}
+    - name: Verify OP15 SUSFS 2.4 integration
+      if: ${{ inputs.ksu_type == 'KSU' && env.OP_SUSFS == 'true' && env.OP_MODEL == 'OP15' }}
       shell: bash
       run: |
         set -euo pipefail
-        src="$KSU_FOLDER/kernel/feature/selinux_hide.c"
         kc="$KSU_FOLDER/kernel/Kconfig"
-        [ -f "$src" ] || { echo "::error::selinux_hide.c not found after patch"; exit 1; }
         [ -f "$kc" ] || { echo "::error::KernelSU Kconfig missing"; exit 1; }
-        grep -Fq 'scontext2_onstack[128]' "$src" || { echo "::error::PR3938 stack buffer lost"; exit 1; }
-        grep -Fq 'scontext3_onstack[128]' "$src" || { echo "::error::PR3938 second stack buffer lost"; exit 1; }
-        grep -Fq 'retry_live:' "$src" || { echo "::error::PR3938 live policy retry lost"; exit 1; }
-        if grep -Fq 'orig_scontextp' "$src"; then
-          echo "::error::Legacy dual policy parser reintroduced"
-          exit 1
-        fi
+        (cd "$KSU_FOLDER" && sha256sum --check "$GITHUB_WORKSPACE/.github/patches/op15-ksu-susfs240.sha256")
         grep -Eq '^[[:space:]]*config[[:space:]]+KSU_SUSFS[[:space:]]*$' "$kc" || {
           echo "::error::SUSFS Kconfig integration missing"; exit 1;
         }
         [ -f "$COMMON_KERNEL_FOLDER/fs/susfs.c" ] || { echo "::error::SUSFS kernel source missing"; exit 1; }
+        grep -qx '#define SUSFS_VERSION "v2.4.0"' "$COMMON_KERNEL_FOLDER/include/linux/susfs.h" || { echo '::error::SUSFS version mismatch'; exit 1; }
         defconfig="$COMMON_KERNEL_FOLDER/arch/arm64/configs/gki_defconfig"
         grep -qx 'CONFIG_KSU=y' "$defconfig" || { echo 'CONFIG_KSU=y' >> "$defconfig"; }
         grep -qx 'CONFIG_KSU_SUSFS=y' "$defconfig" || { echo 'CONFIG_KSU_SUSFS=y' >> "$defconfig"; }
-        echo "Verified SUSFS source/Kconfig and PR #3938 timing source remain integrated"
+        echo "Verified the exact upstream KernelSU + SUSFS 2.4 integration, including SELinux sources"
         echo "Built-in SUSFS patch integration source check: PASS" >> "$GITHUB_STEP_SUMMARY"
     - name: Add BBG
       if: ${{ env.OP_BBG == 'true' }}
